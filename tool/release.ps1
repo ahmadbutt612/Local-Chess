@@ -58,8 +58,13 @@ if (-not $NoPublish) {
   if (-not $gh) { throw 'GitHub CLI (gh) not found. Install it, run "gh auth login", or use -NoPublish.' }
   & $gh auth status *> $null
   if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI is not logged in. Run "gh auth login" once.' }
+  # gh prints "release not found" on stderr; with $ErrorActionPreference=Stop
+  # Windows PowerShell would treat that as a failure, so relax it here.
+  $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   & $gh release view "v$Version" *> $null
-  if ($LASTEXITCODE -eq 0) { throw "Release v$Version already exists. Bump the version first." }
+  $exists = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = $prevEap
+  if ($exists) { throw "Release v$Version already exists. Bump the version first." }
   $status = git status --porcelain --untracked-files=no
   if ($status) { Write-Warning 'There are uncommitted changes; the release tag will point at the last pushed commit.' }
 }
@@ -133,9 +138,11 @@ $notesPath = Join-Path $dist 'release-notes.md'
 $body = if ($Notes) { $Notes } else { "Local Chess $Version" }
 $body += "`n`n**Downloads:** LocalChess.apk (Android 7+, 64-bit for analysis), LocalChess-Setup.exe (Windows installer), LocalChess-Windows-Portable.zip (Windows, no install). Installed apps update themselves."
 [IO.File]::WriteAllText($notesPath, $body, (New-Object Text.UTF8Encoding $false))
+$ErrorActionPreference = 'Continue'   # gh writes progress to stderr
 & $gh release create "v$Version" `
   "$dist\LocalChess.apk" "$dist\LocalChess-Setup.exe" "$dist\LocalChess-Windows-Portable.zip" "$dist\version.json" `
   --title "Local Chess $Version" --notes-file $notesPath --latest
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 Remove-Item $notesPath
 Write-Host "Published: https://github.com/ahmadbutt612/Local-Chess/releases/tag/v$Version" -ForegroundColor Green
