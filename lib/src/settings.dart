@@ -1,0 +1,162 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:chessground/chessground.dart';
+import 'package:flutter/material.dart';
+
+import 'models.dart';
+import 'platform.dart';
+
+/// Board colour themes. "Green" mirrors the familiar chess.com board,
+/// "Brown" is lichess' default.
+enum BoardTheme {
+  brown('Brown'),
+  green('Green'),
+  blue('Blue'),
+  grey('Grey'),
+  wood('Wood'),
+  marble('Marble'),
+  purple('Purple'),
+  olive('Olive');
+
+  const BoardTheme(this.label);
+  final String label;
+
+  BoardColorScheme get scheme => switch (this) {
+        BoardTheme.brown => BoardColorScheme.brown,
+        BoardTheme.green => chessComGreen,
+        BoardTheme.blue => BoardColorScheme.blue,
+        BoardTheme.grey => BoardColorScheme.grey,
+        BoardTheme.wood => BoardColorScheme.wood,
+        BoardTheme.marble => BoardColorScheme.marble,
+        BoardTheme.purple => BoardColorScheme.purpleDiag,
+        BoardTheme.olive => BoardColorScheme.olive,
+      };
+}
+
+const _greenLight = Color(0xffebecd0);
+const _greenDark = Color(0xff739552);
+
+const chessComGreen = BoardColorScheme(
+  lightSquare: _greenLight,
+  darkSquare: _greenDark,
+  background: SolidColorBackground(
+      lightSquare: _greenLight, darkSquare: _greenDark),
+  whiteCoordBackground: SolidColorBackground(
+      lightSquare: _greenLight, darkSquare: _greenDark, coordinates: true),
+  blackCoordBackground: SolidColorBackground(
+      lightSquare: _greenLight,
+      darkSquare: _greenDark,
+      coordinates: true,
+      orientation: Side.black),
+  lastMove: HighlightDetails(solidColor: Color(0x99f5f682)),
+  selected: HighlightDetails(solidColor: Color(0x99f5f682)),
+  validMoves: Color(0x30000000),
+  validPremoves: Color(0x50ba3c3c),
+);
+
+const pieceSetChoices = [
+  PieceSet.cburnett,
+  PieceSet.merida,
+  PieceSet.alpha,
+  PieceSet.california,
+  PieceSet.cardinal,
+  PieceSet.maestro,
+  PieceSet.staunty,
+  PieceSet.tatiana,
+  PieceSet.companion,
+  PieceSet.fresca,
+  PieceSet.gioco,
+  PieceSet.leipzig,
+  PieceSet.chessnut,
+  PieceSet.pixel,
+];
+
+class AppSettings extends ChangeNotifier {
+  AppSettings._();
+  static final AppSettings instance = AppSettings._();
+
+  String playerName = 'Player';
+  String clientId = '';
+  BoardTheme boardTheme = BoardTheme.green;
+  PieceSet pieceSet = PieceSet.cburnett;
+  bool sounds = true;
+  bool showLegalMoves = true;
+  bool coordinates = true;
+  bool premoves = true;
+  bool autoQueen = false;
+  bool animations = true;
+  String lastJoinIp = '';
+  GameSetup lastSetup = GameSetup();
+
+  File? _file;
+
+  Future<void> load() async {
+    try {
+      final dir = await NativeBridge.instance.dataDir();
+      _file = File('${dir.path}${Platform.pathSeparator}settings.json');
+      if (_file!.existsSync()) {
+        final j = jsonDecode(_file!.readAsStringSync()) as Map<String, dynamic>;
+        playerName = j['name'] as String? ?? playerName;
+        clientId = j['clientId'] as String? ?? '';
+        boardTheme = BoardTheme.values.asNameMap()[j['board']] ?? boardTheme;
+        pieceSet = PieceSet.values.asNameMap()[j['pieces']] ?? pieceSet;
+        sounds = j['sounds'] as bool? ?? sounds;
+        showLegalMoves = j['legal'] as bool? ?? showLegalMoves;
+        coordinates = j['coords'] as bool? ?? coordinates;
+        premoves = j['premoves'] as bool? ?? premoves;
+        autoQueen = j['autoQueen'] as bool? ?? autoQueen;
+        animations = j['anim'] as bool? ?? animations;
+        lastJoinIp = j['lastIp'] as String? ?? '';
+        if (j['setup'] is Map<String, dynamic>) {
+          try {
+            lastSetup = GameSetup.fromJson(j['setup'] as Map<String, dynamic>);
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      debugPrint('Settings load failed: $e');
+    }
+    if (clientId.isEmpty) {
+      final r = Random();
+      clientId = List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
+      save();
+    }
+    NativeBridge.instance.soundsEnabled = sounds;
+  }
+
+  void save() {
+    NativeBridge.instance.soundsEnabled = sounds;
+    notifyListeners();
+    try {
+      _file?.writeAsStringSync(jsonEncode({
+        'name': playerName,
+        'clientId': clientId,
+        'board': boardTheme.name,
+        'pieces': pieceSet.name,
+        'sounds': sounds,
+        'legal': showLegalMoves,
+        'coords': coordinates,
+        'premoves': premoves,
+        'autoQueen': autoQueen,
+        'anim': animations,
+        'lastIp': lastJoinIp,
+        'setup': lastSetup.toJson(),
+      }));
+    } catch (e) {
+      debugPrint('Settings save failed: $e');
+    }
+  }
+
+  BoardSettings boardSettings() => BoardSettings(
+        colorScheme: boardTheme.scheme,
+        pieceAssets: pieceSet.assets,
+        enableCoordinates: coordinates,
+        showValidMoves: showLegalMoves,
+        autoQueenPromotion: autoQueen,
+        animationDuration: animations
+            ? const Duration(milliseconds: 200)
+            : Duration.zero,
+      );
+}
