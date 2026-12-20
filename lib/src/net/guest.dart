@@ -4,11 +4,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../platform.dart';
+import '../version.dart';
 import 'connection.dart';
 
+/// The host said no. [code] is 'full', 'version', 'code' (join code missing
+/// or wrong), 'locked' (too many wrong codes) or null (older host apps).
 class JoinRefused implements Exception {
-  JoinRefused(this.reason);
+  JoinRefused(this.reason, {this.code});
   final String reason;
+  final String? code;
+  bool get needsCode => code == 'code';
+  bool get needsUpdate => code == 'version' || reason.contains('version');
   @override
   String toString() => reason;
 }
@@ -16,16 +22,25 @@ class JoinRefused implements Exception {
 /// The joining end. Keeps reconnecting on its own if the link drops.
 class GuestLink implements Link {
   GuestLink({
-    required this.host,
+    required List<String> hosts,
     required this.port,
     required this.name,
     required this.clientId,
-  });
+    this.joinCode,
+  })  : assert(hosts.isNotEmpty),
+        _hosts = List.of(hosts),
+        _host = hosts.first;
 
-  final String host;
+  final List<String> _hosts;
+  String _host;
   final int port;
   final String name;
   final String clientId;
+  final String? joinCode;
+
+  /// The address that answered (the first one that did, when a QR code listed
+  /// several).
+  String get host => _host;
 
   JsonConnection? _conn;
   bool _disposed = false;
@@ -41,18 +56,33 @@ class GuestLink implements Link {
   @override
   ValueListenable<bool> get connected => _connected;
 
-  /// Connects and waits for the host's first reply. Throws [JoinRefused],
+  /// Connects and waits for the host's first reply. With several candidate
+  /// addresses (from a QR code) they are tried in order. Throws [JoinRefused],
   /// [SocketException] or [TimeoutException].
   Future<void> connect() async {
-    await _openAndAttach(const Duration(seconds: 8));
+    Object? lastError;
+    for (final h in _hosts) {
+      if (_disposed) return;
+      try {
+        await _openAndAttach(h, const Duration(seconds: 8),
+            connectTimeout: Duration(seconds: _hosts.length > 1 ? 3 : 5));
+        _host = h;
+        return;
+      } on JoinRefused {
+        rethrow; // the host was reached and answered: don't try the others
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? const SocketException('No address to connect to');
   }
 
-  Future<void> _openAndAttach(Duration answerTimeout) async {
+  Future<void> _openAndAttach(String host, Duration answerTimeout,
+      {Duration connectTimeout = const Duration(seconds: 5)}) async {
     // Android: route through the Wi-Fi the host is on, even if that Wi-Fi has
     // no internet and mobile data is on.
     await NativeBridge.instance.prepareNetwork(host);
-    final socket =
-        await Socket.connect(host, port, timeout: const Duration(seconds: 5));
+    final socket = await Socket.connect(host, port, timeout: connectTimeout);
     final conn = JsonConnection(socket);
     final first = Completer<Map<String, dynamic>>();
     conn.messages.listen((m) {
@@ -70,8 +100,11 @@ class GuestLink implements Link {
     conn.send({
       't': 'hello',
       'v': kProtocolVersion,
+      'minV': kMinProtocolVersion,
+      'appv': kAppVersion,
       'name': name,
       'id': clientId,
+      if (joinCode != null && joinCode!.isNotEmpty) 'key': joinCode,
     });
     final Map<String, dynamic> msg;
     try {
@@ -85,7 +118,8 @@ class GuestLink implements Link {
     }
     if (msg['t'] == 'busy') {
       conn.close();
-      throw JoinRefused(msg['reason'] as String? ?? 'Game is full.');
+      throw JoinRefused(msg['reason'] as String? ?? 'Game is full.',
+          code: msg['code'] as String?);
     }
     if (_disposed) {
       conn.close();
@@ -108,7 +142,7 @@ class GuestLink implements Link {
       await Future<void>.delayed(const Duration(seconds: 2));
       if (_disposed) break;
       try {
-        await _openAndAttach(const Duration(seconds: 6));
+        await _openAndAttach(_host, const Duration(seconds: 6));
       } catch (_) {
         // keep trying until the player leaves
       }

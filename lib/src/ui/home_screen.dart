@@ -2,10 +2,13 @@ import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter/material.dart';
 
 import '../settings.dart';
+import 'analysis_screen.dart';
 import 'host_setup_screen.dart';
 import 'join_screen.dart';
+import 'library_screen.dart';
 import 'settings_sheet.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -16,6 +19,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _name = TextEditingController(text: AppSettings.instance.playerName);
+
+  @override
+  void initState() {
+    super.initState();
+    // Look for a newer version on GitHub (quietly; offline is fine).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) autoCheckForUpdates(context);
+    });
+  }
 
   @override
   void dispose() {
@@ -111,11 +123,63 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.login,
                     onPressed: () => _go(const JoinScreen()),
                   ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SmallButton(
+                          icon: Icons.history,
+                          label: 'My games',
+                          onTap: () => _go(const LibraryScreen()),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _SmallButton(
+                          icon: Icons.insights,
+                          label: 'Analysis board',
+                          onTap: () => _go(AnalysisScreen.board()),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 28),
                   const _HowTo(),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SmallButton extends StatelessWidget {
+  const _SmallButton({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          child: Column(
+            children: [
+              Icon(icon, color: AppColors.textBright, size: 26),
+              const SizedBox(height: 6),
+              Text(label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: AppColors.textBright, fontWeight: FontWeight.w700)),
+            ],
           ),
         ),
       ),
@@ -144,7 +208,7 @@ class _HowTo extends StatelessWidget {
           Text(
             '1. Put both devices on the same Wi-Fi, or connect one device to the other\'s mobile hotspot.\n'
             '2. One player taps "Host a game" and picks the settings.\n'
-            '3. The other taps "Join a game". The game shows up automatically, or you can type the host\'s IP address.',
+            '3. The other taps "Join a game" and taps the game in the list, scans the host\'s QR code, or types the host\'s IP address.',
             style: style,
           ),
         ],

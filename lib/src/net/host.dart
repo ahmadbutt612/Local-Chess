@@ -1,21 +1,40 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../platform.dart';
+import '../version.dart';
 import 'connection.dart';
 
 /// The hosting end: a TCP server that accepts exactly one opponent, plus a UDP
 /// responder/beacon so joiners can find the game without typing an IP.
+///
+/// A [privateGame] is never announced on the network, and joining it needs
+/// the [joinCode] (contained in the QR code, or typed by hand).
 class HostLink implements Link {
-  HostLink({required this.hostName, required this.summary});
+  HostLink({
+    required this.hostName,
+    required this.summary,
+    this.privateGame = false,
+    String? joinCode,
+  }) : joinCode = joinCode ?? newJoinCode();
 
   final String hostName;
 
   /// Short description shown in joiners' game lists.
   String summary;
+
+  final bool privateGame;
+
+  /// Four digits. Always included in the QR code; only *required* when the
+  /// game is private.
+  final String joinCode;
+
+  static String newJoinCode([Random? rng]) =>
+      (rng ?? Random.secure()).nextInt(10000).toString().padLeft(4, '0');
 
   ServerSocket? _server;
   RawDatagramSocket? _udp;
@@ -23,7 +42,11 @@ class HostLink implements Link {
   JsonConnection? _guest;
   String? _guestClientId;
   String guestName = 'Opponent';
+  String? guestAppVersion;
   bool _disposed = false;
+
+  /// Wrong join codes per IP: (count, locked until).
+  final Map<String, (int, DateTime?)> _wrongCodes = {};
 
   /// True once the game has started; from then on only the same guest
   /// (same client id) may (re)connect.
@@ -58,7 +81,8 @@ class HostLink implements Link {
       throw Exception('Could not open a network port: $lastError');
     }
     _server!.listen(_onSocket, onError: (_) {});
-    await _startDiscovery();
+    // Private games are invisible: no answers to searches, no beacons.
+    if (!privateGame) await _startDiscovery();
   }
 
   int _netGeneration = 0;
@@ -105,6 +129,8 @@ class HostLink implements Link {
   List<int> _beacon() => utf8.encode(jsonEncode({
         'app': kAppTag,
         'v': kProtocolVersion,
+        'minV': kMinProtocolVersion,
+        'appv': kAppVersion,
         'name': hostName,
         'port': port,
         'summary': summary,
@@ -145,25 +171,79 @@ class HostLink implements Link {
     });
   }
 
+  void _refuse(JsonConnection conn, String code, String reason) {
+    conn.send({
+      't': 'busy',
+      'code': code,
+      'reason': reason,
+      'appv': kAppVersion,
+    });
+    Timer(const Duration(milliseconds: 300), conn.close);
+  }
+
+  /// Returns null if the code is acceptable, else a refusal (code, reason).
+  (String, String)? _checkJoinCode(String ip, Object? code) {
+    if (!privateGame) return null;
+    final (fails, until) = _wrongCodes[ip] ?? (0, null);
+    if (until != null && DateTime.now().isBefore(until)) {
+      return (
+        'locked',
+        'Too many wrong join codes. Wait a minute and try again.'
+      );
+    }
+    if (code == joinCode) {
+      _wrongCodes.remove(ip);
+      return null;
+    }
+    // Five wrong codes from one device lock it out for a minute, so the four
+    // digits can't be guessed by trying them all.
+    final n = fails + 1;
+    _wrongCodes[ip] = n >= 5
+        ? (0, DateTime.now().add(const Duration(minutes: 1)))
+        : (n, null);
+    return code == null || code == ''
+        ? (
+            'code',
+            'This game is private. Scan the QR code on the host\'s screen, '
+                'or enter the join code shown there.'
+          )
+        : ('code', 'Wrong join code.');
+  }
+
   void _onHello(JsonConnection conn, Map<String, dynamic> hello) {
+    if (_disposed) {
+      conn.close();
+      return;
+    }
+    // Older apps (1.0.x) send no 'minV' and no 'appv'.
+    if (!protocolCompatible(hello['v'], hello['minV'])) {
+      final theirs = (hello['v'] as num?)?.toInt() ?? 0;
+      _refuse(
+          conn,
+          'version',
+          theirs < kProtocolVersion
+              ? 'Your app is too old for this game. Update Local Chess, then join again.'
+              : 'The host\'s app is too old for your version. Ask them to update Local Chess.');
+      return;
+    }
+    final refusal = _checkJoinCode(conn.remoteAddress, hello['key']);
+    if (refusal != null) {
+      _refuse(conn, refusal.$1, refusal.$2);
+      return;
+    }
     final clientId = hello['id'] as String? ?? '';
     final current = _guest;
     final sameGuest = clientId == _guestClientId;
     final busy = (current != null && !current.isClosed && !sameGuest) ||
         (locked && !sameGuest);
-    if (busy || hello['v'] != kProtocolVersion) {
-      conn.send({
-        't': 'busy',
-        'reason': hello['v'] != kProtocolVersion
-            ? 'Different app version. Update both devices.'
-            : 'This game already has an opponent.',
-      });
-      Timer(const Duration(milliseconds: 300), conn.close);
+    if (busy) {
+      _refuse(conn, 'full', 'This game already has an opponent.');
       return;
     }
     if (current != null && !current.isClosed) current.close();
     _guest = conn;
     _guestClientId = clientId;
+    guestAppVersion = hello['appv'] as String?;
     guestName = (hello['name'] as String?)?.trim().isNotEmpty == true
         ? hello['name'] as String
         : 'Opponent';

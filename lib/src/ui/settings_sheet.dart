@@ -1,8 +1,13 @@
 import 'package:chessground/chessground.dart' as cg;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../premove.dart';
 import '../settings.dart';
+import '../update/updater.dart';
+import '../version.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 
 Future<void> showSettingsSheet(BuildContext context) {
   return showModalBottomSheet<void>(
@@ -102,13 +107,90 @@ class _SettingsSheet extends StatelessWidget {
                 (v) => s.showLegalMoves = v),
             _toggle('Board coordinates', s.coordinates,
                 (v) => s.coordinates = v),
-            _toggle('Premoves (move during opponent\'s turn)', s.premoves,
-                (v) => s.premoves = v),
+            const SizedBox(height: 6),
+            const Text('Premoves (moving during the opponent\'s turn)',
+                style: TextStyle(color: AppColors.textBright)),
+            const SizedBox(height: 8),
+            SegmentedButton<PremoveMode>(
+              showSelectedIcon: false,
+              segments: [
+                for (final m in PremoveMode.values)
+                  ButtonSegment(value: m, label: Text(m.label)),
+              ],
+              selected: {s.premoveMode},
+              onSelectionChanged: (v) {
+                s.premoveMode = v.first;
+                s.save();
+              },
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Multiple: queue several moves, like on chess.com. Right-click or press Esc (PC), or tap Cancel, to clear them.',
+              style: TextStyle(color: AppColors.textDim, fontSize: 12.5),
+            ),
+            const SizedBox(height: 6),
             _toggle('Always promote to queen', s.autoQueen,
                 (v) => s.autoQueen = v),
             _toggle('Piece animation', s.animations, (v) => s.animations = v),
+            const SectionTitle('About'),
+            Text('Local Chess $kAppVersion',
+                style: const TextStyle(color: AppColors.textBright, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text(
+              'Checks GitHub for updates when it starts (only when online).',
+              style: TextStyle(color: AppColors.textDim, fontSize: 12.5),
+            ),
+            const SizedBox(height: 8),
+            if (Updater.instance.supported)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => checkForUpdatesNow(context),
+                  icon: const Icon(Icons.system_update),
+                  label: const Text('Check for updates'),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => _showStockfishLicence(context),
+                child: const Text('Stockfish 19 licence (GPLv3)'),
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  static Future<void> _showStockfishLicence(BuildContext context) async {
+    String text;
+    try {
+      text = await rootBundle.loadString('assets/licenses/stockfish-COPYING.txt');
+    } catch (_) {
+      text = 'GNU General Public License v3.';
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Stockfish'),
+        content: SizedBox(
+          width: 560,
+          height: 420,
+          child: SingleChildScrollView(
+            child: Text(
+              'Local Chess includes Stockfish 19, a free chess engine by the '
+              'Stockfish developers, unmodified. Its source code is available at '
+              'https://github.com/official-stockfish/Stockfish/tree/sf_19\n\n$text',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
       ),
     );
   }

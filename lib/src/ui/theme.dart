@@ -153,17 +153,24 @@ class PrimaryButton extends StatelessWidget {
 }
 
 class SecondaryButton extends StatelessWidget {
-  const SecondaryButton(
-      {super.key, required this.label, required this.onPressed, this.icon});
+  const SecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.big = true,
+  });
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+  final bool big;
 
   @override
   Widget build(BuildContext context) => PrimaryButton(
         label: label,
         onPressed: onPressed,
         icon: icon,
+        big: big,
         color: AppColors.surfaceHigh,
         shadow: const Color(0xff1c1b19),
       );

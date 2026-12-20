@@ -43,3 +43,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Builds are published as GitHub Release assets, not committed.
+/dist/
+
+# Stockfish binaries (~100 MB each), downloaded by tool/fetch_stockfish.ps1.
+/android/app/src/main/jniLibs/
+/windows/engine/

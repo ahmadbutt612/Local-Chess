@@ -1,7 +1,7 @@
 name: local_chess
 description: "Local Chess - play chess over your local network or hotspot."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.10.4
@@ -13,6 +13,8 @@ dependencies:
   dartchess: ^0.15.0
   ffi: ^2.2.0
   fast_immutable_collections: 10.2.4
+  qr: ^3.0.3
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +25,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/sounds/
+    - assets/licenses/

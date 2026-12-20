@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'platform.dart';
+import 'premove.dart';
 
 /// Board colour themes. "Green" mirrors the familiar chess.com board,
 /// "Brown" is lichess' default.
@@ -84,11 +85,25 @@ class AppSettings extends ChangeNotifier {
   bool sounds = true;
   bool showLegalMoves = true;
   bool coordinates = true;
-  bool premoves = true;
+  PremoveMode premoveMode = PremoveMode.multiple;
   bool autoQueen = false;
   bool animations = true;
   String lastJoinIp = '';
   GameSetup lastSetup = GameSetup();
+
+  /// Host only people with the QR code / join code (not announced).
+  bool hostPrivate = false;
+
+  // ---- analysis board ----
+  bool engineOn = true;
+  int engineLines = 3; // 1..5
+  int engineDepth = 25; // 0 = no limit
+  int engineThreads = 0; // 0 = automatic
+  int engineHashMb = 0; // 0 = automatic
+  bool showEvalBar = true;
+  bool showEngineArrows = true;
+  bool showEngineLines = true;
+  bool showThreats = false;
 
   File? _file;
 
@@ -105,7 +120,18 @@ class AppSettings extends ChangeNotifier {
         sounds = j['sounds'] as bool? ?? sounds;
         showLegalMoves = j['legal'] as bool? ?? showLegalMoves;
         coordinates = j['coords'] as bool? ?? coordinates;
-        premoves = j['premoves'] as bool? ?? premoves;
+        premoveMode = PremoveMode.values.asNameMap()[j['premoveMode']] ??
+            (j['premoves'] == false ? PremoveMode.off : premoveMode);
+        hostPrivate = j['hostPrivate'] as bool? ?? hostPrivate;
+        engineOn = j['engineOn'] as bool? ?? engineOn;
+        engineLines = ((j['engineLines'] as num?)?.toInt() ?? engineLines).clamp(1, 5);
+        engineDepth = (j['engineDepth'] as num?)?.toInt() ?? engineDepth;
+        engineThreads = (j['engineThreads'] as num?)?.toInt() ?? engineThreads;
+        engineHashMb = (j['engineHash'] as num?)?.toInt() ?? engineHashMb;
+        showEvalBar = j['evalBar'] as bool? ?? showEvalBar;
+        showEngineArrows = j['engineArrows'] as bool? ?? showEngineArrows;
+        showEngineLines = j['engineLinesShown'] as bool? ?? showEngineLines;
+        showThreats = j['threats'] as bool? ?? showThreats;
         autoQueen = j['autoQueen'] as bool? ?? autoQueen;
         animations = j['anim'] as bool? ?? animations;
         lastJoinIp = j['lastIp'] as String? ?? '';
@@ -138,7 +164,18 @@ class AppSettings extends ChangeNotifier {
         'sounds': sounds,
         'legal': showLegalMoves,
         'coords': coordinates,
-        'premoves': premoves,
+        'premoves': premoveMode != PremoveMode.off,
+        'premoveMode': premoveMode.name,
+        'hostPrivate': hostPrivate,
+        'engineOn': engineOn,
+        'engineLines': engineLines,
+        'engineDepth': engineDepth,
+        'engineThreads': engineThreads,
+        'engineHash': engineHashMb,
+        'evalBar': showEvalBar,
+        'engineArrows': showEngineArrows,
+        'engineLinesShown': showEngineLines,
+        'threats': showThreats,
         'autoQueen': autoQueen,
         'anim': animations,
         'lastIp': lastJoinIp,

@@ -10,6 +10,9 @@ import '../game_controller.dart';
 import '../models.dart';
 import '../platform.dart';
 import '../settings.dart';
+import 'analysis_screen.dart';
+import 'board_extras.dart';
+import 'pgn_actions.dart';
 import 'settings_sheet.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -30,6 +33,7 @@ class _GameScreenState extends State<GameScreen> {
   int _resultShownForGame = 0;
   Timer? _statusTimer;
   final _focus = FocusNode();
+  final _shapes = UserShapes();
 
   @override
   void initState() {
@@ -38,7 +42,8 @@ class _GameScreenState extends State<GameScreen> {
     c.addListener(_onChange);
     c.toast.addListener(_onToast);
     AppSettings.instance.addListener(_onChange);
-    // Refreshes "disconnected forâ€¦" banners.
+    _shapes.addListener(_onChange);
+    // Refreshes "disconnected for…" banners.
     _statusTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!c.connected && mounted) setState(() {});
     });
@@ -56,6 +61,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _detach();
+    _shapes.dispose();
     _focus.dispose();
     NativeBridge.instance.keepScreenOn(false);
     // When leaving, c.leave() disposes it after the goodbye is sent.
@@ -155,7 +161,7 @@ class _GameScreenState extends State<GameScreen> {
               if (!c.opponentLeft)
                 PrimaryButton(
                   big: false,
-                  label: c.rematchByMe ? 'Rematch offer sentâ€¦' : 'Rematch',
+                  label: c.rematchByMe ? 'Rematch offer sent…' : 'Rematch',
                   icon: Icons.replay,
                   onPressed: c.rematchByMe
                       ? null
@@ -169,10 +175,28 @@ class _GameScreenState extends State<GameScreen> {
                   child: Text('Your opponent wants a rematch!',
                       style: TextStyle(color: AppColors.gold)),
                 ),
+              if (c.record != null) ...[
+                const SizedBox(height: 10),
+                SecondaryButton(
+                  big: false,
+                  label: 'Analyze game',
+                  icon: Icons.insights,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _analyze();
+                  },
+                ),
+              ],
               const SizedBox(height: 8),
             ],
           ),
           actions: [
+            if (c.record != null)
+              TextButton(
+                onPressed: () => showPgnExportSheet(
+                    context, () => gamePgn(c.record!), title: 'Export game'),
+                child: const Text('PGN'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('View board'),
@@ -190,6 +214,17 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     c.addListener(closeOnNewGame);
+  }
+
+  /// Opens the finished game on the analysis board (the game screen stays
+  /// underneath, so a rematch can still be accepted afterwards).
+  void _analyze() {
+    final r = c.record;
+    if (r == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AnalysisScreen.forRecord(r)),
+    );
   }
 
   String _resultTitle(GameResult r) {
@@ -213,6 +248,9 @@ class _GameScreenState extends State<GameScreen> {
         c.viewPly(null);
       case LogicalKeyboardKey.keyF:
         setState(() => _flipped = !_flipped);
+      case LogicalKeyboardKey.escape:
+        c.cancelPremoves();
+        _shapes.clear();
       default:
         return KeyEventResult.ignored;
     }
@@ -245,7 +283,7 @@ class _GameScreenState extends State<GameScreen> {
             children: [
               CircularProgressIndicator(),
               SizedBox(height: 16),
-              Text('Connected. Waiting for the host to startâ€¦'),
+              Text('Connected. Waiting for the host to start…'),
             ],
           ),
         ),
@@ -304,25 +342,55 @@ class _GameScreenState extends State<GameScreen> {
     final pos = c.shownPosition;
     final s = AppSettings.instance;
     final interactive = !c.isOver && c.isLive && c.connected;
-    return cg.Board(
+    final orientation = cgSide(_bottomSide);
+    // During the opponent's turn the board shows my queued premoves and lets
+    // me keep moving my pieces; each drop is queued, not played.
+    final premoving = c.inPremoveMode;
+    final queued = premoving && c.premoves.isNotEmpty;
+    var settings = s.boardSettings().copyWith(
+      drawShape: _shapes.drawOptions,
+      autoQueenPromotion: premoving || s.autoQueen,
+    );
+    if (queued) {
+      settings = withSquareHighlights(settings,
+          {for (final sq in c.premoveSquares) sq: kPremoveHighlight}, orientation);
+    }
+    final board = cg.Board(
       size: size,
-      settings: s.boardSettings(),
+      settings: settings,
       data: cg.BoardData(
         interactableSide: interactive
             ? (c.myColor == dc.Side.white
                 ? cg.InteractableSide.white
                 : cg.InteractableSide.black)
             : cg.InteractableSide.none,
-        orientation: cgSide(_bottomSide),
-        fen: pos.fen,
-        sideToMove: cgSide(pos.turn),
+        orientation: orientation,
+        fen: queued ? c.premoveBoard.fen : pos.fen,
+        sideToMove: premoving ? cgSide(c.myColor) : cgSide(pos.turn),
         lastMove: c.shownLastMove,
         validMoves: c.validMoves,
-        isCheck: pos.isCheck,
-        premove: c.premove,
+        isCheck: premoving ? false : pos.isCheck,
+        shapes: _shapes.shapes,
       ),
-      onMove: (move, {isDrop, isPremove}) => c.playUserMove(move),
-      onPremove: s.premoves ? c.setPremove : null,
+      onMove: (move, {isDrop, isPremove}) {
+        if (c.inPremoveMode) {
+          c.queuePremove(move);
+        } else {
+          c.playUserMove(move);
+        }
+      },
+    );
+    return RightClickShapes(
+      size: size,
+      orientation: orientation,
+      shapes: _shapes,
+      // Right-click cancels queued premoves (like chess.com), else draws.
+      onRightClick: () {
+        if (c.premoves.isEmpty) return false;
+        c.cancelPremoves();
+        return true;
+      },
+      child: board,
     );
   }
 
@@ -421,6 +489,25 @@ class _GameScreenState extends State<GameScreen> {
                 showSettingsSheet(context);
               },
             ),
+            if (c.isOver && c.record != null) ...[
+              ListTile(
+                leading: const Icon(Icons.insights),
+                title: const Text('Analyze game'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _analyze();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Export PGN'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showPgnExportSheet(context, () => gamePgn(c.record!),
+                      title: 'Export game');
+                },
+              ),
+            ],
             if (c.canClaimVictory)
               ListTile(
                 leading: const Icon(Icons.emoji_events_outlined),
@@ -536,10 +623,10 @@ class _GameScreenState extends State<GameScreen> {
     final atStart = (c.viewIndex ?? c.positions.length - 1) == 0;
     return Row(
       children: [
-        b(Icons.first_page, 'First (â†‘)', atStart ? null : () => c.viewPly(0)),
-        b(Icons.chevron_left, 'Previous (â†)', atStart ? null : c.stepBack),
-        b(Icons.chevron_right, 'Next (â†’)', c.isLive ? null : c.stepForward),
-        b(Icons.last_page, 'Last (â†“)', c.isLive ? null : () => c.viewPly(null)),
+        b(Icons.first_page, 'First (↑)', atStart ? null : () => c.viewPly(0)),
+        b(Icons.chevron_left, 'Previous (←)', atStart ? null : c.stepBack),
+        b(Icons.chevron_right, 'Next (→)', c.isLive ? null : c.stepForward),
+        b(Icons.last_page, 'Last (↓)', c.isLive ? null : () => c.viewPly(null)),
       ],
     );
   }
@@ -562,6 +649,7 @@ class _GameScreenState extends State<GameScreen> {
       children.addAll([
         act(Icons.replay, c.rematchByMe ? 'Offer sent' : 'Rematch',
             c.opponentLeft || c.rematchByMe ? null : c.offerRematch),
+        if (c.record != null) act(Icons.insights, 'Analyze', _analyze),
         act(Icons.logout, 'Leave', _leave),
       ]);
     } else if (c.canAbort) {
@@ -593,8 +681,8 @@ class _GameScreenState extends State<GameScreen> {
         color: AppColors.gold,
         icon: Icons.wifi_off,
         text: c.isHost
-            ? '${c.opponentName} disconnected ($secs s). Waiting for them to reconnectâ€¦'
-            : 'Connection to the host lost ($secs s). Reconnectingâ€¦',
+            ? '${c.opponentName} disconnected ($secs s). Waiting for them to reconnect…'
+            : 'Connection to the host lost ($secs s). Reconnecting…',
         actions: [
           if (c.canClaimVictory)
             TextButton(
@@ -623,7 +711,7 @@ class _GameScreenState extends State<GameScreen> {
       out.add(_Banner(
         color: AppColors.textBright,
         icon: Icons.emoji_events_outlined,
-        text: '${r.score}  â€¢  ${r.detail}',
+        text: '${r.score}  •  ${r.detail}',
       ));
       if (c.opponentLeft) {
         out.add(_Banner(
@@ -669,6 +757,19 @@ class _GameScreenState extends State<GameScreen> {
                 ? 'You play ${sideName(c.myColor)}.'
                 : 'You play ${sideName(c.myColor)}. Clocks start after each side\'s first move.'));
       }
+    }
+    if (c.premoves.isNotEmpty && !c.isOver) {
+      out.add(_Banner(
+        color: kPremoveHighlight.withAlpha(255),
+        icon: Icons.fast_forward_rounded,
+        text: c.premoves.length == 1
+            ? '1 premove queued'
+            : '${c.premoves.length} premoves queued',
+        actions: [
+          TextButton(
+              onPressed: c.cancelPremoves, child: const Text('Cancel')),
+        ],
+      ));
     }
     if (!c.isLive) {
       out.add(_Banner(

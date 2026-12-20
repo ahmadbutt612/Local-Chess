@@ -35,9 +35,9 @@ class TimeControl {
       ? const TimeControl.unlimited()
       : TimeControl((j['base'] as num).toInt(), (j['inc'] as num).toInt());
 
-  /// "5+3", "Â½+0", "âˆž" ...
+  /// "5+3", "½+0", "∞" ...
   String get label {
-    if (unlimited) return 'âˆž';
+    if (unlimited) return '∞';
     return '${formatMinutes(baseMs)}+${incMs ~/ 1000}';
   }
 
@@ -69,13 +69,13 @@ String formatMinutes(int ms) {
   if (secs % 60 == 0) return '${secs ~/ 60}';
   switch (secs) {
     case 15:
-      return 'Â¼';
+      return '¼';
     case 30:
-      return 'Â½';
+      return '½';
     case 45:
-      return 'Â¾';
+      return '¾';
     case 90:
-      return '1Â½';
+      return '1½';
   }
   return (secs / 60).toStringAsFixed(1);
 }
@@ -147,7 +147,7 @@ class GameSetup {
       parts.add(
           '${oddsGiver == OddsGiver.host ? 'Host' : 'Guest'} gives ${odds.label.toLowerCase()} odds');
     }
-    return parts.join(' â€¢ ');
+    return parts.join(' • ');
   }
 
   /// Resolves a concrete game from the setup.
@@ -254,8 +254,8 @@ class GameInfo {
   TimeControl timeOf(dc.Side s) => s == dc.Side.white ? whiteTime : blackTime;
 
   String get timeLabel => whiteTime == blackTime
-      ? '${whiteTime.label} â€¢ ${whiteTime.category}'
-      : 'White ${whiteTime.label} â€¢ Black ${blackTime.label}';
+      ? '${whiteTime.label} • ${whiteTime.category}'
+      : 'White ${whiteTime.label} • Black ${blackTime.label}';
 
   Map<String, dynamic> toJson() => {
         'no': number,
@@ -306,9 +306,9 @@ class GameResult {
   final EndReason reason;
 
   String get score => reason == EndReason.aborted
-      ? 'â€”'
+      ? '—'
       : winner == null
-          ? 'Â½-Â½'
+          ? '½-½'
           : winner == dc.Side.white
               ? '1-0'
               : '0-1';

@@ -46,6 +46,16 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Stockfish ships as lib/arm64-v8a/libstockfish.so and is started as
+            // a program, so it must be extracted to the native library folder
+            // at install time (Android only allows running programs from there).
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libstockfish.so"
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
@@ -59,4 +69,11 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // QR code scanner (camera + decoding). Works offline, no Play Services.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // FileProvider: hands a downloaded update APK to Android's installer.
+    implementation("androidx.core:core:1.13.1")
 }

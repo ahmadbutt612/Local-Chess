@@ -1,12 +1,17 @@
 ; Inno Setup script: packs the Flutter Windows build into one LocalChess-Setup.exe.
-; Build with:  ISCC.exe installer\LocalChess.iss   (after `flutter build windows`)
+; Build with:  ISCC.exe /DAppVersion=1.1.0 installer\LocalChess.iss
+; (after `flutter build windows`; tool\release.ps1 does all of this).
+; The in-app updater runs it with /SILENT, then it restarts Local Chess.
 
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
 
 [Setup]
 AppId={{8F6A3C2E-6B1D-4C3A-9E7B-3D2A1F5C9B10}
 AppName=Local Chess
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Local Chess
 DefaultDirName={autopf}\Local Chess
 DefaultGroupName=Local Chess
@@ -41,6 +46,9 @@ Name: "{autodesktop}\Local Chess"; Filename: "{app}\LocalChess.exe"; Tasks: desk
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Local Chess"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Local Chess"" dir=in action=allow program=""{app}\LocalChess.exe"" enable=yes profile=any"; Flags: runhidden waituntilterminated
 Filename: "{app}\LocalChess.exe"; Description: "{cm:LaunchProgram,Local Chess}"; Flags: nowait postinstall skipifsilent
+; In-app updates run setup silently: start the new version afterwards, as the
+; user (not as administrator).
+Filename: "{app}\LocalChess.exe"; Flags: nowait skipifnotsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Local Chess"""; Flags: runhidden; RunOnceId: "DelFirewallRule"

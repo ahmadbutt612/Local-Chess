@@ -74,7 +74,9 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
     AppSettings.instance.save();
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => LobbyScreen(setup: _setup)),
+      MaterialPageRoute(
+          builder: (_) => LobbyScreen(
+              setup: _setup, privateGame: AppSettings.instance.hostPrivate)),
     );
   }
 
@@ -92,6 +94,7 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
               _timeSection(),
               if (_setup.variant != Variant.custom) _oddsSection(),
               _colorSection(),
+              _visibilitySection(),
               const SizedBox(height: 28),
               PrimaryButton(
                 label: 'Create game',
@@ -362,6 +365,42 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
             ],
           ),
         ],
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------- who joins
+  Widget _visibilitySection() {
+    final s = AppSettings.instance;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Who can join'),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+                value: false,
+                icon: Icon(Icons.wifi_tethering),
+                label: Text('Anyone nearby')),
+            ButtonSegment(
+                value: true,
+                icon: Icon(Icons.qr_code_2),
+                label: Text('QR code only')),
+          ],
+          selected: {s.hostPrivate},
+          onSelectionChanged: (v) => setState(() {
+            s.hostPrivate = v.first;
+            s.save();
+          }),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          s.hostPrivate
+              ? 'Your game is hidden. Your opponent scans your QR code, or types your address and a 4-digit join code.'
+              : 'Your game is shown to everyone on this Wi-Fi or hotspot. They can also scan your QR code.',
+          style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+        ),
       ],
     );
   }

@@ -15,6 +15,8 @@ class FoundGame {
     required this.summary,
     required this.open,
     required this.seen,
+    this.compatible = true,
+    this.appVersion,
   });
   final String address;
   final int port;
@@ -22,6 +24,10 @@ class FoundGame {
   final String summary;
   final bool open;
   final DateTime seen;
+
+  /// False when the host runs an app version this one can't play with.
+  final bool compatible;
+  final String? appVersion;
 }
 
 /// Finds hosted games on the local network: listens for host beacons and
@@ -83,7 +89,6 @@ class GameFinder extends ChangeNotifier {
     try {
       final msg = jsonDecode(utf8.decode(d.data));
       if (msg is! Map || msg['app'] != kAppTag || msg['port'] == null) return;
-      if (msg['v'] != kProtocolVersion) return;
       final g = FoundGame(
         address: d.address.address,
         port: (msg['port'] as num).toInt(),
@@ -91,6 +96,8 @@ class GameFinder extends ChangeNotifier {
         summary: '${msg['summary'] ?? ''}',
         open: msg['open'] != false,
         seen: DateTime.now(),
+        compatible: protocolCompatible(msg['v'], msg['minV']),
+        appVersion: msg['appv'] as String?,
       );
       _games['${g.address}:${g.port}'] = g;
       notifyListeners();

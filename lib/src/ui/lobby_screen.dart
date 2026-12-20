@@ -8,14 +8,19 @@ import '../game_controller.dart';
 import '../models.dart';
 import '../net/connection.dart';
 import '../net/host.dart';
+import '../net/join_info.dart';
 import '../settings.dart';
 import 'game_screen.dart';
+import 'qr_view.dart';
 import 'theme.dart';
 
 /// Host's waiting room: shows the address to join and waits for a guest.
 class LobbyScreen extends StatefulWidget {
-  const LobbyScreen({super.key, required this.setup});
+  const LobbyScreen({super.key, required this.setup, this.privateGame = false});
   final GameSetup setup;
+
+  /// Not announced on the network: joining needs the QR code or join code.
+  final bool privateGame;
 
   @override
   State<LobbyScreen> createState() => _LobbyScreenState();
@@ -37,7 +42,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   Future<void> _start() async {
     final name = AppSettings.instance.playerName;
-    final link = HostLink(hostName: name, summary: widget.setup.describe());
+    final link = HostLink(
+      hostName: name,
+      summary: widget.setup.describe(),
+      privateGame: widget.privateGame,
+    );
     try {
       await link.start();
     } catch (e) {
@@ -95,6 +104,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   Widget build(BuildContext context) {
     final port = _link?.port ?? kGamePort;
+    final link = _link;
+    final private = widget.privateGame;
+    final join = link == null || _addresses.isEmpty
+        ? null
+        : JoinInfo(
+            hosts: [for (final a in _addresses) a.address],
+            port: port,
+            code: link.joinCode,
+            name: AppSettings.instance.playerName,
+          );
     return Scaffold(
       appBar: AppBar(title: const Text('Waiting for opponent')),
       body: Center(
@@ -107,22 +126,25 @@ class _LobbyScreenState extends State<LobbyScreen> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 8),
-                      const Center(
-                        child: SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: CircularProgressIndicator(strokeWidth: 4),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Your game is open',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textBright),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 3),
+                          ),
+                          const SizedBox(width: 12),
+                          const Flexible(
+                            child: Text(
+                              'Your game is open',
+                              style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textBright),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -130,7 +152,52 @@ class _LobbyScreenState extends State<LobbyScreen> {
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: AppColors.textDim),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Chip(
+                          avatar: Icon(
+                              private ? Icons.lock_outline : Icons.wifi_tethering,
+                              size: 18),
+                          label: Text(private
+                              ? 'Private: only with the QR code or join code'
+                              : 'Visible to everyone on this network'),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          children: [
+                            if (join != null) ...[
+                              QrView(data: join.toUri(), size: 220),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Your opponent opens Local Chess, taps "Join a game", then "Scan QR code".',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(height: 1.4),
+                              ),
+                            ] else
+                              const Text(
+                                'No network found. Connect to Wi-Fi or turn on your hotspot.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.gold),
+                              ),
+                            if (!private && join != null) ...[
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Or they just tap this game in their list.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.textDim),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -140,21 +207,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Your opponent opens Local Chess and taps "Join a game". This game appears there automatically.',
-                              style: TextStyle(height: 1.4),
-                            ),
-                            const SizedBox(height: 14),
-                            const Text(
-                              'If it doesn\'t appear, they can type this address:',
-                              style: TextStyle(color: AppColors.textDim),
+                            Text(
+                              private
+                                  ? 'No camera? They can type the address and the join code:'
+                                  : 'Or they can type this address:',
+                              style: const TextStyle(color: AppColors.textDim),
                             ),
                             const SizedBox(height: 8),
-                            if (_addresses.isEmpty)
-                              const Text(
-                                'No network found. Connect to Wi-Fi or turn on your hotspot.',
-                                style: TextStyle(color: AppColors.gold),
-                              ),
                             for (final (i, a) in _addresses.indexed)
                               _AddressRow(
                                 address: port == kGamePort
@@ -164,6 +223,27 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                     friendlyInterfaceName(a.interfaceName),
                                 primary: i == 0,
                               ),
+                            if (private && link != null) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 10,
+                                children: [
+                                  const Text('Join code',
+                                      style: TextStyle(color: AppColors.textDim)),
+                                  SelectableText(
+                                    link.joinCode,
+                                    style: const TextStyle(
+                                      fontSize: 28,
+                                      letterSpacing: 6,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.textBright,
+                                      fontFeatures: [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),

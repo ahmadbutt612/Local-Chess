@@ -5,15 +5,24 @@ import 'package:chessground/chessground.dart' as cg;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dartchess/dartchess.dart' as dc;
 import 'package:local_chess/src/game_controller.dart';
+import 'package:local_chess/src/library/game_record.dart';
+import 'package:local_chess/src/library/game_store.dart';
 import 'package:local_chess/src/models.dart';
 import 'package:local_chess/src/net/guest.dart';
 import 'package:local_chess/src/net/host.dart';
+import 'package:local_chess/src/pgn.dart';
+import 'package:local_chess/src/premove.dart';
 import 'package:local_chess/src/settings.dart';
+import 'package:local_chess/src/ui/analysis_screen.dart';
 import 'package:local_chess/src/ui/board_editor.dart';
 import 'package:local_chess/src/ui/game_screen.dart';
 import 'package:local_chess/src/ui/home_screen.dart';
 import 'package:local_chess/src/ui/host_setup_screen.dart';
+import 'package:local_chess/src/ui/join_screen.dart';
+import 'package:local_chess/src/ui/library_screen.dart';
+import 'package:local_chess/src/ui/lobby_screen.dart';
 import 'package:local_chess/src/ui/theme.dart';
 
 const sizes = {
@@ -57,8 +66,103 @@ Future<void> precachePieces(WidgetTester t) async {
   });
 }
 
+/// A finished game with a variation, clocks and a comment, as a record.
+GameRecord sampleRecord() {
+  const pgn = '''
+[Event "Local Chess game"]
+[White "Ahmad"]
+[Black "Ali"]
+[Result "1-0"]
+[Termination "Normal"]
+
+1. e4 { [%clk 0:04:58] } 1... e5 { [%clk 0:04:57] } 2. Nf3 { [%clk 0:04:55] } 2... Nc6 { [%clk 0:04:52] }
+3. Bc4 { [%clk 0:04:50] } 3... Nf6 { [%clk 0:04:40] } ( 3... Bc5 4. c3 ) 4. Ng5 { [%clk 0:04:44] } 4... d5
+{ [%clk 0:04:30] } 5. exd5 { [%clk 0:04:40] } 5... Nxd5? { Risky. [%clk 0:04:20] } 6. Nxf7 { [%clk 0:04:35] }
+6... Kxf7 7. Qf3+ Ke6 8. Nc3 1-0
+''';
+  final tree = importPgn(pgn).single.tree;
+  return recordFromTree(tree, id: 'sample');
+}
+
 void main() {
+  setUpAll(() {
+    // No engine process in widget tests (test/engine_test.dart covers it).
+    AppSettings.instance.engineOn = false;
+    AppSettings.instance.premoveMode = PremoveMode.multiple;
+  });
+
   for (final e in sizes.entries) {
+    testWidgets('analysis, library, lobby and join render at ${e.key}', (t) async {
+      await setSize(t, e.value);
+      final r = sampleRecord();
+      await t.pumpWidget(app(AnalysisScreen(tree: treeFromRecord(r), record: r, startAtEnd: true)));
+      await precachePieces(t);
+      await t.pumpAndSettle();
+      expect(find.text('Ahmad vs Ali'), findsOneWidget);
+      expect(find.text('Nxd5?'), findsOneWidget);
+      expect(find.text('Bc5'), findsOneWidget, reason: 'variation shown');
+      await shot(t, 'analysis_${e.key}');
+      // Navigate: into the variation, then back to the start.
+      await t.tap(find.text('Bc5'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Start (↑)'));
+      await t.pumpAndSettle();
+      // Play a new move on the board's data model: creates a variation.
+      await t.tap(find.byTooltip('Menu').first);
+      await t.pumpAndSettle();
+      expect(find.text('Export PGN'), findsOneWidget);
+      expect(find.text('Delete game'), findsOneWidget);
+      await shot(t, 'analysis_menu_${e.key}');
+      await t.tapAt(const Offset(5, 5));
+      await t.pumpAndSettle();
+
+      // My games
+      await t.runAsync(() async {
+        final dir = Directory.systemTemp.createTempSync('lc_ui_');
+        GameStore.instance.useDirectory(dir);
+        await GameStore.instance.load();
+        await GameStore.instance.save(r);
+        await GameStore.instance.save(GameRecord(
+          id: 'b',
+          date: DateTime(2026, 12, 19, 18, 5),
+          white: 'Ali',
+          black: 'Ahmad',
+          startFen: kStandardFen,
+          moves: ['d2d4', 'd7d5'],
+          clocks: [null, null],
+          myColor: dc.Side.black,
+          whiteTime: const TimeControl(600000, 0),
+          blackTime: const TimeControl(600000, 0),
+          result: '1/2-1/2',
+          resultText: 'Draw by agreement',
+        ));
+      });
+      await t.pumpWidget(app(const LibraryScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('Draw'), findsOneWidget);
+      await shot(t, 'library_${e.key}');
+
+      // Private lobby with QR code and join code.
+      await t.pumpWidget(app(LobbyScreen(setup: GameSetup(), privateGame: true)));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+      await t.pump();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await t.pump();
+      expect(find.textContaining('Private'), findsWidgets);
+      await shot(t, 'lobby_private_${e.key}');
+
+      await t.pumpWidget(app(const JoinScreen()));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await t.pump();
+      expect(find.text('Join by IP address'.toUpperCase()), findsOneWidget);
+      await shot(t, 'join_${e.key}');
+
+      await t.pumpWidget(const SizedBox());
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+      await t.pump(const Duration(seconds: 3));
+      t.view.reset();
+    });
+
     testWidgets('home + host setup + editor render at ${e.key}', (t) async {
       await setSize(t, e.value);
       await t.pumpWidget(app(const HomeScreen()));
@@ -94,7 +198,7 @@ void main() {
         await hl.start();
         host = GameController.host(hostLink: hl, setup: setup, myName: 'Alice');
         final gl = GuestLink(
-            host: '127.0.0.1', port: hl.port, name: 'Bob', clientId: 'b');
+            hosts: const ['127.0.0.1'], port: hl.port, name: 'Bob', clientId: 'b');
         await gl.connect();
         guest = GameController.guest(link: gl, myName: 'Bob');
         while (!host.hasGame || !guest.hasGame) {
@@ -117,6 +221,32 @@ void main() {
       }
       await t.pump(const Duration(milliseconds: 300));
       await shot(t, 'game_${e.key}');
+      // White moves, then queues two premoves (castling + d3) during
+      // Black's turn: shown on the board, played one per turn.
+      expect(host.playUserMove(cg.Move.fromUci('b5a4')), isTrue);
+      await t.runAsync(() async {
+        while (guest.moves.length < 7) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(host.inPremoveMode, isTrue);
+      expect(host.queuePremove(cg.Move.fromUci('e1g1')), isTrue);
+      expect(host.queuePremove(cg.Move.fromUci('d2d3')), isTrue);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('2 premoves queued'), findsOneWidget);
+      await shot(t, 'game_premoves_${e.key}');
+      for (final uci in ['g8f6', 'f8e7']) {
+        final n = host.moves.length;
+        expect(guest.playUserMove(cg.Move.fromUci(uci)), isTrue);
+        await t.runAsync(() async {
+          while (host.moves.length < n + 2) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+      }
+      expect(host.sans.sublist(7), ['Nf6', 'O-O', 'Be7', 'd3']);
+      expect(host.premoves, isEmpty);
+      await t.pump(const Duration(milliseconds: 300));
       // Draw offer banner on the host's screen.
       guest.offerDraw();
       await t.runAsync(() async {
@@ -137,6 +267,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('You won!'), findsOneWidget);
+      expect(find.text('Analyze game'), findsOneWidget);
       await shot(t, 'game_over_${e.key}');
 
       await t.pumpWidget(const SizedBox());

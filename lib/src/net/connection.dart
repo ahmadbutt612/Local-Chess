@@ -7,8 +7,28 @@ import 'package:flutter/foundation.dart';
 const int kGamePort = 47474; // TCP: the game itself
 const int kDiscoveryHostPort = 47475; // UDP: host listens for "who's there?"
 const int kDiscoveryClientPort = 47476; // UDP: joiners listen for beacons
-const int kProtocolVersion = 1;
 const String kAppTag = 'localchess';
+
+/// Wire protocol version.
+///
+/// Different app versions must keep being able to play each other, so:
+///  * Only ADD things: new optional fields and new message types. Never
+///    rename, remove or change the meaning of existing ones.
+///  * Every receiver ignores message types and fields it doesn't know.
+///  * Bump [kProtocolVersion] only for a change older apps cannot handle, and
+///    raise [kMinProtocolVersion] to the oldest version still understood.
+///    Then also set "minVersion" in that release's version.json, which makes
+///    older apps update before they can play.
+const int kProtocolVersion = 1;
+const int kMinProtocolVersion = 1;
+
+/// Whether a peer speaking protocol [theirV] (and still understanding
+/// everything down to [theirMinV]) can play with this app.
+bool protocolCompatible(Object? theirV, Object? theirMinV) {
+  final v = theirV is num ? theirV.toInt() : 0;
+  final minV = theirMinV is num ? theirMinV.toInt() : v;
+  return v >= kMinProtocolVersion && minV <= kProtocolVersion;
+}
 
 /// A newline-delimited JSON channel over a TCP socket, with a heartbeat so a
 /// silently dropped Wi-Fi/hotspot link is noticed within a few seconds.
