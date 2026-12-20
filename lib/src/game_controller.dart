@@ -26,6 +26,7 @@ class GameController extends ChangeNotifier {
     required GameSetup this.setup,
     required this.myName,
   })  : isHost = true,
+        isLocal = false,
         link = hostLink {
     _init();
     hostLink!.joins.listen(_onGuestJoin);
@@ -33,12 +34,32 @@ class GameController extends ChangeNotifier {
 
   GameController.guest({required this.link, required this.myName})
       : isHost = false,
+        isLocal = false,
         hostLink = null,
         setup = null {
     _init();
   }
 
+  /// Pass and play: both players on this device. [whiteName] plays White in
+  /// the first game; colours swap on each rematch.
+  GameController.local({
+    required GameSetup this.setup,
+    required String whiteName,
+    required String blackName,
+  })  : isHost = true,
+        isLocal = true,
+        hostLink = null,
+        link = LocalLink(),
+        myName = whiteName {
+    opponentName = blackName;
+    _init();
+    startNewGame();
+  }
+
   final bool isHost;
+
+  /// Pass and play on one device (no network).
+  final bool isLocal;
   final Link link;
   final HostLink? hostLink;
   final GameSetup? setup;
@@ -63,7 +84,7 @@ class GameController extends ChangeNotifier {
   dc.Side? clockRunning;
   final Stopwatch _turnWatch = Stopwatch();
   Timer? _ticker;
-  bool _lowTimeWarned = false;
+  final Set<dc.Side> _lowTimeWarned = {};
 
   /// Lightweight notifier so only the clocks repaint every 100 ms.
   final ValueNotifier<int> clockTick = ValueNotifier(0);
@@ -101,7 +122,8 @@ class GameController extends ChangeNotifier {
   bool get isLive => viewIndex == null;
   bool get isOver => result != null;
   bool get canAbort => hasGame && !isOver && moves.length < 2;
-  bool get isMyTurn => hasGame && livePosition.turn == myColor;
+  bool get isMyTurn =>
+      hasGame && (isLocal || livePosition.turn == myColor);
 
   void _init() {
     _sub = link.messages.listen(_onMessage);
@@ -161,7 +183,7 @@ class GameController extends ChangeNotifier {
     rematchByMe = rematchByOpponent = false;
     viewIndex = null;
     premoves.clear();
-    _lowTimeWarned = false;
+    _lowTimeWarned.clear();
     moveClocks.clear();
     _whiteMs = game.whiteTime.baseMs;
     _blackMs = game.blackTime.baseMs;
@@ -425,11 +447,11 @@ class GameController extends ChangeNotifier {
     clockTick.value++;
     final side = clockRunning!;
     final left = _remaining(side);
-    if (side == myColor) {
-      if (!_lowTimeWarned &&
+    if (isLocal || side == myColor) {
+      if (!_lowTimeWarned.contains(side) &&
           left < 10000 &&
           info!.timeOf(side).baseMs >= 60000) {
-        _lowTimeWarned = true;
+        _lowTimeWarned.add(side);
         NativeBridge.instance.play('lowtime');
       }
       if (left <= 0) _flag(side);
@@ -487,9 +509,12 @@ class GameController extends ChangeNotifier {
     }
   }
 
+  /// The side that resigns: me, or in pass and play the side to move.
+  dc.Side get resigningSide => isLocal ? livePosition.turn : myColor;
+
   void resign() {
     if (!hasGame || isOver) return;
-    _finish(GameResult(myColor.opposite, EndReason.resign));
+    _finish(GameResult(resigningSide.opposite, EndReason.resign));
   }
 
   void abort() {
@@ -499,6 +524,11 @@ class GameController extends ChangeNotifier {
 
   void offerDraw() {
     if (!hasGame || isOver || moves.length < 2) return;
+    if (isLocal) {
+      // Both players are at the board; the screen asked them already.
+      _finish(const GameResult(null, EndReason.agreement));
+      return;
+    }
     if (drawOfferedByOpponent) {
       acceptDraw();
       return;
@@ -523,6 +553,10 @@ class GameController extends ChangeNotifier {
 
   void offerRematch() {
     if (!isOver || opponentLeft || rematchByMe) return;
+    if (isLocal) {
+      startNewGame();
+      return;
+    }
     rematchByMe = true;
     link.send({'t': 'rematch'});
     _maybeStartRematch();
@@ -558,6 +592,15 @@ class GameController extends ChangeNotifier {
 
   /// Leaving the game screen. An unfinished game counts as resigned.
   Future<void> leave() async {
+    if (isLocal) {
+      // Pass and play: an unfinished game stays in My games as unfinished.
+      if (clockRunning != null) {
+        _setMs(clockRunning!, math.max(0, _remaining(clockRunning!)));
+        clockRunning = null;
+      }
+      dispose();
+      return;
+    }
     if (hasGame && !isOver) {
       if (canAbort) {
         abort();
@@ -649,6 +692,55 @@ class GameController extends ChangeNotifier {
         break;
       }
       b = applyPremove(b, m, livePosition.castles);
+    }
+    notifyListeners();
+  }
+
+  // ===========================================================================
+  // Clocks while viewing earlier moves
+  // ===========================================================================
+
+  /// What [side]'s clock showed at position [index] (after [index] moves).
+  int clockAt(dc.Side side, int index) {
+    for (var i = math.min(index, moveClocks.length) - 1; i >= 0; i--) {
+      if (positions[i].turn == side && moveClocks[i] != null) {
+        return moveClocks[i]!;
+      }
+    }
+    return info!.timeOf(side).baseMs;
+  }
+
+  /// The clock to show: live, or as it was at the move being viewed.
+  int displayMs(dc.Side side) =>
+      isLive ? remainingMs(side) : clockAt(side, viewIndex!);
+
+  // ===========================================================================
+  // Take back (pass and play only)
+  // ===========================================================================
+
+  bool get canTakeBack => isLocal && hasGame && !isOver && moves.isNotEmpty;
+
+  /// Undoes the last move; the mover gets back the time they had before it.
+  void takeBack() {
+    if (!canTakeBack) return;
+    final ucis = [for (final m in moves.take(moves.length - 1)) m.uci];
+    _loadGame(info!, moveUcis: ucis);
+    final n = moves.length;
+    _whiteMs = clockAt(dc.Side.white, n);
+    _blackMs = clockAt(dc.Side.black, n);
+    if (!info!.unlimited && n >= 2) {
+      clockRunning = livePosition.turn;
+      _turnWatch
+        ..reset()
+        ..start();
+    }
+    if (moves.isEmpty && _record != null) {
+      // Back to the start: nothing worth keeping in My games.
+      _saveTimer?.cancel();
+      GameStore.instance.delete([_record!.id]);
+      _record = null;
+    } else {
+      _saveRecord();
     }
     notifyListeners();
   }
@@ -810,7 +902,7 @@ class GameController extends ChangeNotifier {
       startFen: i.startFen,
       moves: [],
       clocks: [],
-      myColor: myColor,
+      myColor: isLocal ? null : myColor,
       variant: i.variant,
       label: i.label,
       oddsText: i.oddsText,

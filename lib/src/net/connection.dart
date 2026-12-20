@@ -123,6 +123,23 @@ abstract class Link {
   Future<void> dispose();
 }
 
+/// A link with nobody on the other end: pass and play on one device.
+class LocalLink implements Link {
+  final _messages = StreamController<Map<String, dynamic>>.broadcast();
+  final _connected = ValueNotifier<bool>(true);
+
+  @override
+  Stream<Map<String, dynamic>> get messages => _messages.stream;
+  @override
+  ValueListenable<bool> get connected => _connected;
+  @override
+  void send(Map<String, dynamic> msg) {}
+  @override
+  Future<void> dispose() async {
+    await _messages.close();
+  }
+}
+
 /// A local IPv4 address and the name of its network adapter.
 class LocalAddress {
   LocalAddress(this.address, this.interfaceName);

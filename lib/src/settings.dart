@@ -91,6 +91,17 @@ class AppSettings extends ChangeNotifier {
   String lastJoinIp = '';
   GameSetup lastSetup = GameSetup();
 
+  // ---- pass and play ----
+  GameSetup lastLocalSetup = GameSetup(colorChoice: ColorChoice.white);
+  String passWhiteName = '';
+  String passBlackName = '';
+
+  /// Turn the board after each move so the player to move is at the bottom.
+  bool passAutoFlip = true;
+
+  // ---- chess clock (stored as JSON, see chess_clock.dart) ----
+  Map<String, dynamic>? chessClock;
+
   /// Host only people with the QR code / join code (not announced).
   bool hostPrivate = false;
 
@@ -135,6 +146,18 @@ class AppSettings extends ChangeNotifier {
         autoQueen = j['autoQueen'] as bool? ?? autoQueen;
         animations = j['anim'] as bool? ?? animations;
         lastJoinIp = j['lastIp'] as String? ?? '';
+        passWhiteName = j['passW'] as String? ?? '';
+        passBlackName = j['passB'] as String? ?? '';
+        passAutoFlip = j['passFlip'] as bool? ?? passAutoFlip;
+        if (j['clock'] is Map<String, dynamic>) {
+          chessClock = j['clock'] as Map<String, dynamic>;
+        }
+        if (j['localSetup'] is Map<String, dynamic>) {
+          try {
+            lastLocalSetup =
+                GameSetup.fromJson(j['localSetup'] as Map<String, dynamic>);
+          } catch (_) {}
+        }
         if (j['setup'] is Map<String, dynamic>) {
           try {
             lastSetup = GameSetup.fromJson(j['setup'] as Map<String, dynamic>);
@@ -180,6 +203,11 @@ class AppSettings extends ChangeNotifier {
         'anim': animations,
         'lastIp': lastJoinIp,
         'setup': lastSetup.toJson(),
+        'localSetup': lastLocalSetup.toJson(),
+        'passW': passWhiteName,
+        'passB': passBlackName,
+        'passFlip': passAutoFlip,
+        if (chessClock != null) 'clock': chessClock,
       }));
     } catch (e) {
       debugPrint('Settings save failed: $e');

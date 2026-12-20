@@ -110,7 +110,13 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _leave() async {
-    if (c.hasGame && !c.isOver) {
+    if (c.isLocal) {
+      if (c.hasGame && !c.isOver && c.moves.isNotEmpty) {
+        final ok = await _confirm('Leave game?',
+            'The game stays in My games as unfinished.', 'Leave');
+        if (!ok) return;
+      }
+    } else if (c.hasGame && !c.isOver) {
       final ok = c.canAbort
           ? await _confirm('Leave game?', 'The game will be aborted.', 'Leave')
           : await _confirm('Leave game?',
@@ -124,9 +130,20 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _resign() async {
-    if (await _confirm('Resign?', 'Do you really want to resign?', 'Resign')) {
-      c.resign();
+    final ok = c.isLocal
+        ? await _confirm('${sideName(c.resigningSide)} resigns?',
+            '${_nameOf(c.resigningSide)} (${sideName(c.resigningSide)}) loses the game.',
+            'Resign')
+        : await _confirm('Resign?', 'Do you really want to resign?', 'Resign');
+    if (ok) c.resign();
+  }
+
+  Future<void> _draw() async {
+    if (c.isLocal &&
+        !await _confirm('Draw?', 'Do both players agree to a draw?', 'Draw')) {
+      return;
     }
+    c.offerDraw();
   }
 
   void _showResultDialog() {
@@ -230,6 +247,7 @@ class _GameScreenState extends State<GameScreen> {
   String _resultTitle(GameResult r) {
     if (r.reason == EndReason.aborted) return 'Game aborted';
     if (r.winner == null) return 'Draw';
+    if (c.isLocal) return '${_nameOf(r.winner!)} won!';
     return r.winner == c.myColor ? 'You won!' : 'You lost';
   }
 
@@ -332,11 +350,21 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  dc.Side get _bottomSide => _flipped ? c.myColor.opposite : c.myColor;
+  dc.Side get _bottomSide {
+    // Pass and play: the player to move sits at the bottom (if auto-flip is
+    // on), else White does.
+    final base = c.isLocal
+        ? (AppSettings.instance.passAutoFlip
+            ? c.livePosition.turn
+            : dc.Side.white)
+        : c.myColor;
+    return _flipped ? base.opposite : base;
+  }
 
   String _nameOf(dc.Side s) => s == c.myColor ? c.myName : c.opponentName;
 
-  bool _onlineOf(dc.Side s) => s == c.myColor ? true : c.connected;
+  bool? _onlineOf(dc.Side s) =>
+      c.isLocal ? null : (s == c.myColor ? true : c.connected);
 
   Widget _board(double size) {
     final pos = c.shownPosition;
@@ -359,11 +387,13 @@ class _GameScreenState extends State<GameScreen> {
       size: size,
       settings: settings,
       data: cg.BoardData(
-        interactableSide: interactive
-            ? (c.myColor == dc.Side.white
-                ? cg.InteractableSide.white
-                : cg.InteractableSide.black)
-            : cg.InteractableSide.none,
+        interactableSide: !interactive
+            ? cg.InteractableSide.none
+            : c.isLocal
+                ? cg.InteractableSide.both
+                : (c.myColor == dc.Side.white
+                    ? cg.InteractableSide.white
+                    : cg.InteractableSide.black),
         orientation: orientation,
         fen: queued ? c.premoveBoard.fen : pos.fen,
         sideToMove: premoving ? cgSide(c.myColor) : cgSide(pos.turn),
@@ -434,13 +464,17 @@ class _GameScreenState extends State<GameScreen> {
           if (c.isOver)
             _barButton(Icons.replay, 'Rematch',
                 c.opponentLeft || c.rematchByMe ? null : c.offerRematch)
-          else if (c.canAbort)
+          else if (c.canAbort && !c.isLocal)
             _barButton(Icons.close, 'Abort', c.abort)
           else ...[
-            _barButton(Icons.handshake_outlined, 'Offer draw',
-                c.drawOfferedByMe ? null : c.offerDraw),
+            _barButton(Icons.handshake_outlined,
+                c.isLocal ? 'Draw' : 'Offer draw',
+                c.drawOfferedByMe || c.moves.length < 2 ? null : _draw),
             _barButton(Icons.flag_outlined, 'Resign', _resign),
           ],
+          if (c.isLocal)
+            _barButton(
+                Icons.undo, 'Take back', c.canTakeBack ? c.takeBack : null),
           _barButton(Icons.chevron_left, 'Previous move',
               c.positions.length > 1 && (c.viewIndex ?? 1) > 0
                   ? c.stepBack
@@ -481,6 +515,19 @@ class _GameScreenState extends State<GameScreen> {
                 setState(() => _flipped = !_flipped);
               },
             ),
+            if (c.isLocal)
+              StatefulBuilder(
+                builder: (ctx, setSheet) => SwitchListTile(
+                  secondary: const Icon(Icons.screen_rotation_alt),
+                  title: const Text('Flip the board after each move'),
+                  value: AppSettings.instance.passAutoFlip,
+                  onChanged: (v) {
+                    AppSettings.instance.passAutoFlip = v;
+                    AppSettings.instance.save();
+                    setSheet(() {});
+                  },
+                ),
+              ),
             ListTile(
               leading: const Icon(Icons.settings_outlined),
               title: const Text('Board & sound settings'),
@@ -652,14 +699,16 @@ class _GameScreenState extends State<GameScreen> {
         if (c.record != null) act(Icons.insights, 'Analyze', _analyze),
         act(Icons.logout, 'Leave', _leave),
       ]);
-    } else if (c.canAbort) {
+    } else if (c.canAbort && !c.isLocal) {
       children.addAll([
         act(Icons.close, 'Abort', c.abort),
       ]);
     } else {
       children.addAll([
+        if (c.isLocal)
+          act(Icons.undo, 'Undo', c.canTakeBack ? c.takeBack : null),
         act(Icons.handshake_outlined, 'Draw',
-            c.drawOfferedByMe ? null : c.offerDraw),
+            c.drawOfferedByMe || c.moves.length < 2 ? null : _draw),
         act(Icons.flag_outlined, 'Resign', _resign),
       ]);
       if (c.canClaimVictory) {
@@ -749,7 +798,7 @@ class _GameScreenState extends State<GameScreen> {
             icon: Icons.info_outline,
             text: 'To castle, move your king onto the rook.'));
       }
-      if (c.canAbort && c.moves.isEmpty) {
+      if (c.canAbort && c.moves.isEmpty && !c.isLocal) {
         out.add(_Banner(
             color: AppColors.textDim,
             icon: Icons.timer_outlined,

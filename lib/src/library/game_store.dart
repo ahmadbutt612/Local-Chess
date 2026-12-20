@@ -74,18 +74,33 @@ class GameStore extends ChangeNotifier {
     return '$stamp-$rnd';
   }
 
+  /// Writes in progress, per game. Saves of one game run one after another,
+  /// so an older snapshot can never land after a newer one.
+  final Map<String, Future<void>> _writing = {};
+
   /// Writes the game (atomically: temp file, then rename).
-  Future<void> save(GameRecord r) async {
+  Future<void> save(GameRecord r) {
     _games[r.id] = r;
     notifyListeners();
+    final json = jsonEncode(r.toJson()); // snapshot now
+    final next = (_writing[r.id] ?? Future<void>.value())
+        .then((_) => _write(r.id, json));
+    _writing[r.id] = next;
+    next.whenComplete(() {
+      if (identical(_writing[r.id], next)) _writing.remove(r.id);
+    });
+    return next;
+  }
+
+  Future<void> _write(String id, String json) async {
     try {
       final dir = await _folder();
-      final file = File('${dir.path}${Platform.pathSeparator}${r.id}.json');
+      final file = File('${dir.path}${Platform.pathSeparator}$id.json');
       final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(jsonEncode(r.toJson()), flush: true);
+      await tmp.writeAsString(json, flush: true);
       await tmp.rename(file.path);
     } catch (e) {
-      debugPrint('Could not save game ${r.id}: $e');
+      debugPrint('Could not save game $id: $e');
     }
   }
 
@@ -97,6 +112,8 @@ class GameStore extends ChangeNotifier {
     notifyListeners();
     final dir = await _folder();
     for (final id in list) {
+      // Let a save in progress finish first, or it would bring the file back.
+      await _writing[id];
       try {
         final f = File('${dir.path}${Platform.pathSeparator}$id.json');
         if (f.existsSync()) await f.delete();

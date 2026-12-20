@@ -17,6 +17,7 @@ import 'package:local_chess/src/premove.dart';
 import 'package:local_chess/src/settings.dart';
 import 'package:local_chess/src/ui/analysis_screen.dart';
 import 'package:local_chess/src/ui/board_editor.dart';
+import 'package:local_chess/src/ui/chess_clock_screen.dart';
 import 'package:local_chess/src/ui/game_screen.dart';
 import 'package:local_chess/src/ui/home_screen.dart';
 import 'package:local_chess/src/ui/host_setup_screen.dart';
@@ -183,6 +184,70 @@ void main() {
       await t.pumpWidget(app(const BoardEditorScreen(initialFen: kStandardFen)));
       await t.pumpAndSettle();
       await shot(t, 'editor_${e.key}');
+      t.view.reset();
+    });
+
+    testWidgets('pass and play + chess clock at ${e.key}', (t) async {
+      await setSize(t, e.value);
+      AppSettings.instance.passAutoFlip = true;
+      await t.pumpWidget(app(const HostSetupScreen(local: true)));
+      await precachePieces(t);
+      await t.pumpAndSettle();
+      expect(find.text('Pass and play'), findsOneWidget);
+      expect(find.text('Who can join'), findsNothing);
+      await shot(t, 'pass_setup_${e.key}');
+
+      final c = GameController.local(
+          setup: GameSetup(
+              colorChoice: ColorChoice.white,
+              hostTime: const TimeControl(300000, 2000),
+              guestTime: const TimeControl(300000, 2000)),
+          whiteName: 'Ann',
+          blackName: 'Ben');
+      await t.pumpWidget(app(GameScreen(controller: c)));
+      await t.pump();
+      for (final uci in ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4']) {
+        expect(c.playUserMove(cg.Move.fromUci(uci)), isTrue);
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pump(const Duration(milliseconds: 300));
+      await shot(t, 'pass_game_${e.key}'); // Black to move: board flipped
+      // Step back: clocks show the time at that move.
+      c.viewPly(1);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('5:00'), findsWidgets);
+      await shot(t, 'pass_history_${e.key}');
+      c.viewPly(null);
+      c.takeBack();
+      expect(c.moves.length, 4);
+      await t.pump(const Duration(milliseconds: 300));
+      c.resign(); // White to move resigns
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Ben won!'), findsOneWidget);
+      await shot(t, 'pass_over_${e.key}');
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+
+      await t.pumpWidget(app(const ChessClockScreen()));
+      await t.pump();
+      expect(find.text("Tap to start your opponent's clock"), findsNWidgets(2));
+      await shot(t, 'clock_${e.key}');
+      // Bottom (Black) taps: the top clock (White) runs.
+      await t.tap(find.text('Moves: 0').last);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('White'), findsOneWidget);
+      await shot(t, 'clock_running_${e.key}');
+      await t.tap(find.byIcon(Icons.tune));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.text('Clock settings'), findsOneWidget);
+      await t.tap(find.text('Custom'));
+      await t.pumpAndSettle();
+      await shot(t, 'clock_settings_${e.key}');
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
       t.view.reset();
     });
 

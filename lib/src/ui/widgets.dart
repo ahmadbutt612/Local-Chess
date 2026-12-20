@@ -51,8 +51,10 @@ class ClockView extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: controller.clockTick,
       builder: (context, _, _) {
-        final ms = controller.remainingMs(side);
-        final active = controller.clockRunning == side;
+        // While looking at an earlier move, show the time each player had
+        // then; otherwise the live clock.
+        final ms = controller.displayMs(side);
+        final active = controller.isLive && controller.clockRunning == side;
         final low = ms < 10000 && !controller.info!.timeOf(side).unlimited;
         final Color bg;
         final Color fg;
@@ -131,7 +133,9 @@ class PlayerBar extends StatelessWidget {
   final GameController controller;
   final dc.Side side;
   final String name;
-  final bool online;
+
+  /// Connection dot; null hides it (pass and play).
+  final bool? online;
   final bool showClock;
 
   @override
@@ -175,10 +179,12 @@ class PlayerBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Icon(Icons.circle,
-                        size: 9,
-                        color: online ? AppColors.green : AppColors.textDim),
+                    if (online != null) ...[
+                      const SizedBox(width: 6),
+                      Icon(Icons.circle,
+                          size: 9,
+                          color: online! ? AppColors.green : AppColors.textDim),
+                    ],
                   ],
                 ),
                 SizedBox(
@@ -393,6 +399,13 @@ class _MoveTableState extends State<MoveTable> {
         rows.add((e.number, null, e));
       }
     }
+    String? clockOf(_MoveEntry e) {
+      final i = e.ply - 1;
+      if (i >= c.moveClocks.length) return null;
+      final ms = c.moveClocks[i];
+      return ms == null ? null : formatClock(ms);
+    }
+
     Widget cell(_MoveEntry? e) => Expanded(
           child: e == null
               ? const SizedBox(height: 30)
@@ -403,15 +416,35 @@ class _MoveTableState extends State<MoveTable> {
                     alignment: Alignment.centerLeft,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     color: e.ply == current ? const Color(0xff3d5a73) : null,
-                    child: Text(
-                      e.label,
-                      style: TextStyle(
-                        color: e.ply == current
-                            ? Colors.white
-                            : AppColors.textBright,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: e.ply == current
+                                  ? Colors.white
+                                  : AppColors.textBright,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (clockOf(e) case final t?)
+                          Text(
+                            t,
+                            style: TextStyle(
+                              color: e.ply == current
+                                  ? Colors.white70
+                                  : AppColors.textDim,
+                              fontSize: 11.5,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),

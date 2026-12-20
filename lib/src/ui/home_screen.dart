@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../settings.dart';
 import 'analysis_screen.dart';
+import 'chess_clock_screen.dart';
 import 'host_setup_screen.dart';
 import 'join_screen.dart';
 import 'library_screen.dart';
@@ -94,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Play over Wi-Fi or a phone hotspot.\nNo internet needed.',
+                    'Play over Wi-Fi, a phone hotspot or on one device.\nNo internet needed.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 15, color: AppColors.textDim),
                   ),
@@ -124,6 +125,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => _go(const JoinScreen()),
                   ),
                   const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SmallButton(
+                          icon: Icons.people_alt_outlined,
+                          label: 'Pass and play',
+                          onTap: () =>
+                              _go(const HostSetupScreen(local: true)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _SmallButton(
+                          icon: Icons.timer_outlined,
+                          label: 'Chess clock',
+                          onTap: () => _go(const ChessClockScreen()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(

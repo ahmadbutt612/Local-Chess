@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../settings.dart';
+import '../game_controller.dart';
 import 'board_editor.dart';
+import 'game_screen.dart';
 import 'lobby_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const _presets = <TimeControl>[
+const kTimePresets = <TimeControl>[
   TimeControl(60000, 0),
   TimeControl(120000, 1000),
   TimeControl(180000, 0),
@@ -36,7 +38,10 @@ const _incSteps = <int>[
 ];
 
 class HostSetupScreen extends StatefulWidget {
-  const HostSetupScreen({super.key});
+  const HostSetupScreen({super.key, this.local = false});
+
+  /// Pass and play on this device instead of hosting a network game.
+  final bool local;
   @override
   State<HostSetupScreen> createState() => _HostSetupScreenState();
 }
@@ -45,19 +50,32 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
   late GameSetup _setup;
   bool _custom = false;
   final _id960 = TextEditingController();
+  final _whiteName = TextEditingController();
+  final _blackName = TextEditingController();
+
+  bool get _local => widget.local;
 
   @override
   void initState() {
     super.initState();
-    _setup = GameSetup.fromJson(AppSettings.instance.lastSetup.toJson());
+    final s = AppSettings.instance;
+    _setup = GameSetup.fromJson(
+        (_local ? s.lastLocalSetup : s.lastSetup).toJson());
+    if (_local) _setup.colorChoice = ColorChoice.white;
+    _whiteName.text =
+        s.passWhiteName.isNotEmpty ? s.passWhiteName : s.playerName;
+    _blackName.text =
+        s.passBlackName.isNotEmpty ? s.passBlackName : 'Player 2';
     _custom = _setup.hasTimeOdds ||
-        (!_presets.contains(_setup.hostTime));
+        (!kTimePresets.contains(_setup.hostTime));
     _id960.text = '${_setup.chess960Id}';
   }
 
   @override
   void dispose() {
     _id960.dispose();
+    _whiteName.dispose();
+    _blackName.dispose();
     super.dispose();
   }
 
@@ -70,6 +88,28 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
       };
 
   void _create() {
+    if (_local) {
+      final s = AppSettings.instance;
+      String name(TextEditingController t, String fallback) =>
+          t.text.trim().isEmpty ? fallback : t.text.trim();
+      s.lastLocalSetup = _setup;
+      s.passWhiteName = name(_whiteName, 'White');
+      s.passBlackName = name(_blackName, 'Black');
+      s.save();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GameScreen(
+            controller: GameController.local(
+              setup: _setup,
+              whiteName: s.passWhiteName,
+              blackName: s.passBlackName,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     AppSettings.instance.lastSetup = _setup;
     AppSettings.instance.save();
     Navigator.pushReplacement(
@@ -83,7 +123,8 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Host a game')),
+      appBar: AppBar(
+          title: Text(_local ? 'Pass and play' : 'Host a game')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
@@ -93,11 +134,13 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
               _variantSection(),
               _timeSection(),
               if (_setup.variant != Variant.custom) _oddsSection(),
-              _colorSection(),
-              _visibilitySection(),
+              if (_local) _playersSection() else ...[
+                _colorSection(),
+                _visibilitySection(),
+              ],
               const SizedBox(height: 28),
               PrimaryButton(
-                label: 'Create game',
+                label: _local ? 'Start game' : 'Create game',
                 icon: Icons.play_arrow_rounded,
                 onPressed: _create,
               ),
@@ -243,8 +286,8 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final p in _presets)
-                  _TimeTile(
+                for (final p in kTimePresets)
+                  TimeTile(
                     width: w,
                     title: p.label,
                     subtitle: p.category,
@@ -255,7 +298,7 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
                       _setup.guestTime = p;
                     }),
                   ),
-                _TimeTile(
+                TimeTile(
                   width: w,
                   title: 'Custom',
                   subtitle: _custom ? _setup.hostTime.label : 'Any time',
@@ -293,19 +336,19 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
             }),
           ),
           if (_setup.hasTimeOdds) ...[
-            _TimeEditor(
-              title: 'Your clock',
+            TimeEditor(
+              title: _local ? 'White\'s clock' : 'Your clock',
               value: _setup.hostTime,
               onChanged: (t) => setState(() => _setup.hostTime = t),
             ),
             const SizedBox(height: 8),
-            _TimeEditor(
-              title: 'Opponent\'s clock',
+            TimeEditor(
+              title: _local ? 'Black\'s clock' : 'Opponent\'s clock',
               value: _setup.guestTime,
               onChanged: (t) => setState(() => _setup.guestTime = t),
             ),
           ] else
-            _TimeEditor(
+            TimeEditor(
               title: 'Both players',
               value: _setup.hostTime,
               onChanged: (t) => setState(() {
@@ -336,12 +379,16 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
           const SizedBox(height: 10),
           SegmentedButton<OddsGiver>(
             showSelectedIcon: false,
-            segments: const [
+            segments: [
               ButtonSegment(
-                  value: OddsGiver.host, label: Text('I give the odds')),
+                  value: OddsGiver.host,
+                  label: Text(
+                      _local ? 'White gives the odds' : 'I give the odds')),
               ButtonSegment(
                   value: OddsGiver.guest,
-                  label: Text('Opponent gives the odds')),
+                  label: Text(_local
+                      ? 'Black gives the odds'
+                      : 'Opponent gives the odds')),
             ],
             selected: {_setup.oddsGiver},
             onSelectionChanged: (v) =>
@@ -365,6 +412,49 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
             ],
           ),
         ],
+      ],
+    );
+  }
+
+  // ------------------------------------------------------ pass and play
+  Widget _playersSection() {
+    final s = AppSettings.instance;
+    Widget field(TextEditingController t, dc.Side side, String label) =>
+        TextField(
+          controller: t,
+          maxLength: 20,
+          decoration: InputDecoration(
+            labelText: label,
+            counterText: '',
+            prefixIcon: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Image(
+                  image: pieceImage(side, dc.Role.king), width: 28, height: 28),
+            ),
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Players'),
+        field(_whiteName, dc.Side.white, 'White'),
+        const SizedBox(height: 10),
+        field(_blackName, dc.Side.black, 'Black'),
+        const SizedBox(height: 6),
+        const Text('Colours swap on each rematch.',
+            style: TextStyle(color: AppColors.textDim, fontSize: 13)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Flip the board after each move',
+              style: TextStyle(color: AppColors.textBright)),
+          subtitle: const Text(
+              'The player whose turn it is always plays from the bottom.'),
+          value: s.passAutoFlip,
+          onChanged: (v) => setState(() {
+            s.passAutoFlip = v;
+            s.save();
+          }),
+        ),
       ],
     );
   }
@@ -479,8 +569,9 @@ class _HostSetupScreenState extends State<HostSetupScreen> {
   }
 }
 
-class _TimeTile extends StatelessWidget {
-  const _TimeTile({
+class TimeTile extends StatelessWidget {
+  const TimeTile({
+    super.key,
     required this.width,
     required this.title,
     required this.subtitle,
@@ -528,10 +619,15 @@ class _TimeTile extends StatelessWidget {
   }
 }
 
-class _TimeEditor extends StatelessWidget {
-  const _TimeEditor(
-      {required this.title, required this.value, required this.onChanged});
+class TimeEditor extends StatelessWidget {
+  const TimeEditor(
+      {super.key,
+      required this.title,
+      required this.value,
+      required this.onChanged,
+      this.incrementLabel = 'Increment'});
   final String title;
+  final String incrementLabel;
   final TimeControl value;
   final ValueChanged<TimeControl> onChanged;
 
@@ -600,7 +696,7 @@ class _TimeEditor extends StatelessWidget {
               onChanged(TimeControl(base, incMs));
             },
           ),
-          Text('Increment: $inc seconds',
+          Text('$incrementLabel: $inc seconds',
               style: const TextStyle(color: AppColors.textDim)),
           Slider(
             value: ii.toDouble(),

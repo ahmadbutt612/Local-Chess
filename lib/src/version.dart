@@ -1,7 +1,7 @@
 /// The app's version. Keep in sync with `version:` in pubspec.yaml
 /// (test/version_test.dart fails if they differ).
-const String kAppVersion = '1.1.0';
-const int kAppBuild = 2;
+const String kAppVersion = '1.2.0';
+const int kAppBuild = 3;
 
 /// GitHub repository the updater reads releases from.
 const String kGitHubRepo = 'ahmadbutt612/Local-Chess';

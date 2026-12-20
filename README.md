@@ -34,7 +34,14 @@ Get the latest version from **[Releases](https://github.com/ahmadbutt612/Local-C
 
 During a game you can drag or tap to move, **premove** (several moves in a row, like chess.com), offer a draw, resign, abort (before both sides have moved), flip the board, draw arrows (right-click drag on PC, or hold an empty square with one finger and draw with another on a phone) and step back through the moves. On a PC, the arrow keys step through moves, **F** flips the board and **Esc** or a right-click cancels premoves. After the game you can offer a rematch; colours swap each game.
 
+While you step back through the moves (during or after the game), the clocks show the time each player had at that move; on a PC the move list also shows the clock after every move.
+
 Clocks start once both sides have made their first move, as on lichess. Threefold repetition, the 50-move rule, stalemate and insufficient material end the game as a draw automatically. If the connection drops, the guest reconnects on its own and the game continues where it left off. If the guest stays away for more than 30 seconds, the host can claim the win.
+
+### Pass and play and the chess clock
+
+- **Pass and play**: two players on one device, no network. Same options as hosting (variant, time control, time and material odds), with a name for each player. The board flips after each move so the player to move is at the bottom (turn this off in the setup or the game menu). Draw, resign (the player to move resigns), **take back** and rematch (colours swap) work instantly. Games are saved in My games with both names.
+- **Chess clock**: for games on a real board. The top half faces the player opposite. Black taps first to start White's clock, then each player taps their side after moving. Presets or custom times with **increment**, **delay** or **Bronstein**, time odds, extra time after move N (e.g. +30 min after move 40), pause, reset and move counters. Long-press a clock to add or remove time. On a PC, **Space** switches the clock and **P** pauses.
 
 ### My games, analysis and PGN
 
