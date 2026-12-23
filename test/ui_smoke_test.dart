@@ -17,6 +17,7 @@ import 'package:local_chess/src/premove.dart';
 import 'package:local_chess/src/settings.dart';
 import 'package:local_chess/src/ui/analysis_screen.dart';
 import 'package:local_chess/src/ui/board_editor.dart';
+import 'package:local_chess/src/ui/board_extras.dart';
 import 'package:local_chess/src/ui/chess_clock_screen.dart';
 import 'package:local_chess/src/ui/game_screen.dart';
 import 'package:local_chess/src/ui/home_screen.dart';
@@ -104,10 +105,21 @@ void main() {
       expect(find.text('Bc5'), findsOneWidget, reason: 'variation shown');
       await shot(t, 'analysis_${e.key}');
       // Navigate: into the variation, then back to the start.
+      // The board fades off the game's moves and gets its colour back on them.
+      bool faded() => t
+          .widget<FadingBackground>(find.byType(FadingBackground))
+          .faded;
+      expect(faded(), isFalse);
       await t.tap(find.text('Bc5'));
       await t.pumpAndSettle();
+      expect(faded(), isTrue);
+      await shot(t, 'analysis_offgame_${e.key}');
+      await t.tap(find.byTooltip('Back (←)'));
+      await t.pumpAndSettle();
+      expect(faded(), isFalse);
       await t.tap(find.byTooltip('Start (↑)'));
       await t.pumpAndSettle();
+      expect(faded(), isFalse);
       // Play a new move on the board's data model: creates a variation.
       await t.tap(find.byTooltip('Menu').first);
       await t.pumpAndSettle();

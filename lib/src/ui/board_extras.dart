@@ -103,6 +103,75 @@ cg.BoardSettings withSquareHighlights(cg.BoardSettings settings,
   );
 }
 
+/// A board background whose colours fade out while [faded] is true. Only the
+/// squares change; pieces, highlights and arrows keep their colours.
+class FadingBackground extends cg.Background {
+  FadingBackground({
+    super.key,
+    required this.base,
+    required this.faded,
+    required this.duration,
+  }) : super(
+          lightSquare: base.lightSquare,
+          darkSquare: base.darkSquare,
+          coordinates: base.coordinates,
+          orientation: base.orientation,
+        );
+
+  final cg.Background base;
+  final bool faded;
+  final Duration duration;
+
+  /// Takes out most of the colour and some contrast (so that the grey boards
+  /// change visibly too). [t] goes from 0 (normal) to 1 (faded).
+  static ColorFilter _filter(double t) {
+    final sat = 1 - 0.7 * t;
+    final mix = 1 - 0.3 * t; // the rest is blended with a neutral grey
+    final add = 150 * (1 - mix);
+    const r = 0.2126, g = 0.7152, b = 0.0722;
+    double k(double lum, bool own) =>
+        mix * (lum * (1 - sat) + (own ? sat : 0));
+    return ColorFilter.matrix([
+      k(r, true), k(g, false), k(b, false), 0, add, //
+      k(r, false), k(g, true), k(b, false), 0, add, //
+      k(r, false), k(g, false), k(b, true), 0, add, //
+      0, 0, 0, 1, 0,
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: faded ? 1.0 : 0.0),
+      duration: duration,
+      child: base,
+      builder: (_, t, child) =>
+          ColorFiltered(colorFilter: _filter(t), child: child),
+    );
+  }
+}
+
+/// [settings] with a board that fades its colours while [faded] is true
+/// (analysing a line that wasn't played in the game).
+cg.BoardSettings withFade(cg.BoardSettings settings, bool faded) {
+  final c = settings.colorScheme;
+  cg.Background wrap(cg.Background b) => FadingBackground(
+      base: b, faded: faded, duration: settings.animationDuration);
+  return settings.copyWith(
+    colorScheme: cg.BoardColorScheme(
+      lightSquare: c.lightSquare,
+      darkSquare: c.darkSquare,
+      background: wrap(c.background),
+      whiteCoordBackground: wrap(c.whiteCoordBackground),
+      blackCoordBackground: wrap(c.blackCoordBackground),
+      lastMove: c.lastMove,
+      selected: c.selected,
+      validMoves: c.validMoves,
+      validPremoves: c.validPremoves,
+    ),
+  );
+}
+
 /// Arrows and circles the player draws (right-click drag on PC, or the
 /// two-finger gesture of the board on phones), like on chess.com.
 class UserShapes extends ChangeNotifier {

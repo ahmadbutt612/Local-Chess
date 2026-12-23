@@ -525,7 +525,10 @@ class _AnalysisScreenState extends State<AnalysisScreen>
     final node = c.current;
     final board = cg.Board(
       size: size,
-      settings: AppSettings.instance.boardSettings().copyWith(drawShape: _shapes.drawOptions),
+      // The board loses some colour while we're off the game's own moves.
+      settings: withFade(
+          AppSettings.instance.boardSettings().copyWith(drawShape: _shapes.drawOptions),
+          c.isOffGame),
       data: cg.BoardData(
         interactableSide: pos.isGameOver ? cg.InteractableSide.none : cg.InteractableSide.both,
         orientation: orientation,

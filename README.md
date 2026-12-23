@@ -46,7 +46,7 @@ Clocks start once both sides have made their first move, as on lichess. Threefol
 ### My games, analysis and PGN
 
 - Every game is saved automatically in **My games** (aborted games are not). Delete games one by one, select several, or delete all.
-- **Analyze** any game (or use the **Analysis board** on the home screen): Stockfish 19 runs on the device and shows the evaluation bar, up to 5 engine lines, best-move arrows and the opponent's threats. Search depth, threads and memory are adjustable. Make your own moves on the board to explore variations; long-press (or right-click) a move to delete it or make it the main line.
+- **Analyze** any game (or use the **Analysis board** on the home screen): Stockfish 19 runs on the device and shows the evaluation bar, up to 5 engine lines, best-move arrows and the opponent's threats. Search depth, threads and memory are adjustable. Make your own moves on the board to explore variations (the board's colours fade while you're off the game's own moves); long-press (or right-click) a move to delete it or make it the main line.
 - **Export PGN**: copy, save as a `.pgn` file, or share (Android). Variations, comments and clock times are included.
 - **Import PGN**: paste or open a file in My games or the analysis board. The PGN is checked strictly (headers, move text, start position and every move must be legal) and you are told exactly what's wrong if it isn't valid. Standard chess and Chess960 are supported.
 

@@ -13,9 +13,26 @@ import 'analysis_tree.dart';
 /// engine analysing the current position.
 class AnalysisController extends ChangeNotifier {
   AnalysisController(this.tree, {this.record, AnalysisNode? start})
-      : current = start ?? tree.root.mainlineEnd;
+      : current = start ?? tree.root.mainlineEnd,
+        _gameUcis = List.unmodifiable(tree.mainlineUcis);
 
   final AnalysisTree tree;
+
+  /// The moves of the game as it was opened. Moves added later (also after
+  /// its last move) and "Make main line" don't change what was played.
+  final List<String> _gameUcis;
+
+  /// True while looking at a line that isn't part of the original game.
+  /// Always false on an empty analysis board, where there is no game.
+  bool get isOffGame {
+    if (_gameUcis.isEmpty) return false;
+    final path = current.path;
+    if (path.length > _gameUcis.length) return true;
+    for (var i = 0; i < path.length; i++) {
+      if (path[i].move!.uci != _gameUcis[i]) return true;
+    }
+    return false;
+  }
 
   /// The saved game this analysis belongs to, if any.
   final GameRecord? record;
